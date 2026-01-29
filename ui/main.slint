@@ -1,0 +1,3790 @@
+// QNSQY - Quantum-Safe Encryption
+// Website-matched minimal design
+
+import { Button, LineEdit, ProgressIndicator, ComboBox, CheckBox,
+         VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
+
+// Imported key info for contact list
+export struct KeyInfo {
+    name: string,
+    path: string,
+    key-type: string,  // "signing" or "encryption"
+}
+
+// Color palette - matches website design system
+struct Theme {
+    bg: color,
+    bg-alt: color,
+    surface: color,
+    surface-alt: color,
+    border: color,
+    border-light: color,
+    text: color,
+    text-secondary: color,
+    text-muted: color,
+    accent: color,
+    accent-hover: color,
+    accent-dim: color,
+    accent-text: color,
+    danger: color,
+    success: color,
+    warning: color,
+}
+
+global Themes {
+    // Dark theme - high contrast for visibility
+    out property <Theme> dark: {
+        bg: #121212,
+        bg-alt: #181818,
+        surface: #1e1e1e,
+        surface-alt: #252525,
+        border: #333333,
+        border-light: #444444,
+        text: #ffffff,
+        text-secondary: #cccccc,
+        text-muted: #999999,
+        accent: #ff6b00,
+        accent-hover: #ff8533,
+        accent-dim: #ff6b0040,
+        accent-text: #000000,
+        danger: #ff6666,
+        success: #44dd66,
+        warning: #ffcc00,
+    };
+    // Light theme - matches website light mode
+    out property <Theme> light: {
+        bg: #fafafa,
+        bg-alt: #f5f5f5,
+        surface: #ffffff,
+        surface-alt: #f5f5f5,
+        border: #e5e5e5,
+        border-light: #d5d5d5,
+        text: #000000,
+        text-secondary: #666666,
+        text-muted: #999999,
+        accent: #ff5500,
+        accent-hover: #ff6b00,
+        accent-dim: #ff550015,
+        accent-text: #ffffff,
+        danger: #ef4444,
+        success: #22c55e,
+        warning: #f59e0b,
+    };
+}
+
+// Application state
+export global AppState {
+    in-out property <string> tier: "Free";
+    in-out property <string> version: "6.0.0";
+    in-out property <string> status-message: "Ready";
+    in-out property <bool> is-busy: false;
+    in-out property <float> progress: 0.0;
+    in-out property <string> current-operation: "";
+    in-out property <bool> dark-mode: true;
+    in-out property <int> current-tab: 0;
+
+    // Security info dialog - disabled by default (was shown on first launch)
+    in-out property <bool> show-security-warning: false;
+    in-out property <bool> dont-show-warning: false;
+    callback save-warning-preference();  // Save "don't show again" preference
+
+    // Clear files when switching tabs
+    public function switch-tab(tab: int) {
+        input-file = "";
+        output-file = "";
+        encrypt-public-key = "";
+        encrypt-sign-key = "";
+        decrypt-private-key = "";
+        decrypt-verify-key = "";
+        sign-key-file = "";
+        sign-output-file = "";
+        verify-key-file = "";
+        batch-sign-key = "";
+        batch-verify-key = "";
+        current-tab = tab;
+    }
+
+    in-out property <string> input-file: "";
+    in-out property <string> output-file: "";
+    in-out property <bool> compress: false;
+    in-out property <bool> paranoid-padding: false;  // Add random padding to prevent file size fingerprinting
+    in-out property <int> shred-passes: 3;
+    in-out property <bool> delete-original: false;
+    in-out property <bool> force-overwrite: false;
+
+    // Encryption mode: 0 = password, 1 = public key, 2 = both
+    in-out property <int> encrypt-mode: 0;
+    in-out property <string> encrypt-public-key: "";
+    // Sign during encryption (Pro/Enterprise) - private signing key
+    in-out property <string> encrypt-sign-key: "";
+    callback browse-encrypt-sign-key();
+
+    in-out property <bool> has-audit: false;
+    in-out property <bool> has-rekey: false;
+    in-out property <bool> has-algorithm-select: false;
+    // Recipient key encryption - controls whether public key encryption options are shown.
+    // Set from Rust via tier.supports_recipient_encryption() - true for all tiers.
+    // Note: "has-kem" is a legacy name. All tiers use ML-KEM internally for quantum safety.
+    // This flag specifically controls recipient-based (public key) encryption UI.
+    in-out property <bool> has-kem: false;
+
+    // File size limit display (e.g., "1 GB", "10 GB", "Unlimited")
+    in-out property <string> max-file-size: "1 GB";
+    // Set to true when selected file exceeds tier limit
+    in-out property <bool> file-size-exceeded: false;
+    in-out property <string> selected-file-size: "";
+
+    in-out property <int> aead-algorithm: 0;
+    in-out property <int> kem-algorithm: 0;  // Index into kem-options
+    // KEM options vary by tier: Free=512 only, Pro/Enterprise=512/768/1024
+    in-out property <[string]> kem-options: ["ML-KEM-512 (Level 1)"];
+    // Argon2 preset: 0=Standard (128MB), 1=High (256MB), 2=Maximum (512MB)
+    in-out property <int> argon2-preset: 0;
+    // Argon2 preset options vary by tier: Free=Standard, Pro=Standard/High, Enterprise=All
+    in-out property <[string]> argon2-preset-options: ["Standard (128 MB)"];
+    // Legacy properties (kept for backwards compatibility, mapped from preset)
+    in-out property <int> argon2-memory: 131072;
+    in-out property <int> argon2-iterations: 3;
+    in-out property <int> argon2-parallelism: 4;
+    // Custom Argon2 parameters (Enterprise only)
+    in-out property <bool> has-custom-argon2: false;  // Enterprise tier flag
+    in-out property <bool> argon2-custom-enabled: false;  // User toggle for custom params
+    in-out property <int> argon2-custom-memory: 131072;  // Custom memory in KB
+    in-out property <int> argon2-custom-iterations: 3;  // Custom iteration count
+    in-out property <int> argon2-custom-parallelism: 4;  // Custom thread count
+
+    in-out property <string> keygen-output: "";
+    in-out property <string> keygen-name: "";  // Name/identifier for signing key
+    in-out property <string> keygen-passphrase: "";  // Passphrase to protect private key
+    in-out property <int> sig-algorithm: 0;
+    // DSA options vary by tier: Free=ML-DSA-44 only, Pro/Enterprise=44/65/87
+    in-out property <[string]> dsa-options: ["Level 2 (ML-DSA-44)"];
+
+    // Encryption keypair generation (ML-KEM)
+    in-out property <string> enc-keygen-output: "";
+    in-out property <string> enc-keygen-name: "";  // Name/identifier for encryption key
+    in-out property <string> enc-keygen-passphrase: "";  // Passphrase to protect private key
+    in-out property <int> kem-keygen-algorithm: 0;  // 0=512, 1=768, 2=1024
+
+    // Decrypt mode: 0 = password, 1 = private key only, 2 = private key + password (hybrid)
+    in-out property <int> decrypt-mode: 0;
+    in-out property <string> decrypt-private-key: "";
+    // Verify-only mode: check password/integrity without writing output
+    in-out property <bool> verify-only: false;
+    // Verify signature during decryption - public key for signature verification
+    in-out property <string> decrypt-verify-key: "";
+    callback browse-decrypt-verify-key();
+    // Show file metadata without decrypting
+    in-out property <bool> show-metadata: false;
+
+    in-out property <string> key-import-file: "";
+    in-out property <string> key-import-name: "";
+    in-out property <string> key-export-name: "";
+    in-out property <string> key-export-file: "";
+
+    in-out property <string> audit-entries: "";
+    in-out property <int> audit-count: 0;
+    // Audit filtering and export (Pro/Enterprise)
+    in-out property <bool> audit-security-only: false;  // Show only security-relevant events
+    in-out property <string> audit-filter-after: "";  // Filter by timestamp (YYYY-MM-DD format)
+    in-out property <string> audit-export-path: "";  // Export destination path
+    callback export-audit();  // Export audit log to file
+    callback browse-audit-export();  // Browse for export location
+
+    in-out property <bool> has-error: false;
+    in-out property <string> error-message: "";
+    in-out property <bool> show-password-dialog: false;
+    in-out property <string> password-dialog-title: "Enter Password";
+    in-out property <bool> password-confirm-mode: false;
+    in-out property <bool> show-rekey-dialog: false;
+    in-out property <bool> show-success-dialog: false;
+    in-out property <string> success-message: "";
+
+    in-out property <string> password-field-1: "";
+    in-out property <string> password-field-2: "";
+    in-out property <string> rekey-old-password: "";
+    in-out property <string> rekey-new-password: "";
+    in-out property <string> rekey-confirm-password: "";
+
+    callback encrypt();
+    callback decrypt();
+    callback shred();
+    callback rekey();
+    callback browse-input();
+    callback browse-input-folder();  // For folder encryption (archives folder first)
+    callback browse-output();
+    callback browse-encrypt-key();
+    callback cancel-operation();
+    callback password-entered(string);
+    callback rekey-passwords-entered(string, string);
+    callback password-dialog-canceled();
+    callback rekey-dialog-canceled();
+    callback dismiss-error();
+    callback dismiss-success();
+
+    callback keygen();
+    callback browse-keygen-output();
+    callback key-import();
+    callback key-export();
+    callback browse-key-import();
+    callback browse-key-export();
+
+    // Encryption keypair generation callbacks
+    callback enc-keygen();
+    callback browse-enc-keygen-output();
+
+    // Private key decryption callbacks
+    callback browse-decrypt-key();
+    callback decrypt-with-key();  // Key-only decryption (recipient files)
+    callback decrypt-hybrid();    // Key + password decryption (hybrid files)
+
+    callback load-audit();
+    callback verify-audit();
+
+    in-out property <string> sign-key-file: "";
+    in-out property <string> sign-output-file: "";  // Output location for signed file
+    in-out property <string> verify-key-file: "";
+    callback sign-file();
+    callback verify-file();
+    callback browse-sign-key();
+    callback browse-sign-output();  // Browse for sign output location
+    callback browse-verify-key();
+
+    in-out property <string> batch-files: "";
+    in-out property <string> batch-output-dir: "";
+    in-out property <int> batch-operation: 0;
+    in-out property <int> batch-encrypt-mode: 0;  // 0=password, 1=recipient key, 2=password+key
+    in-out property <string> batch-recipient-key: "";
+    in-out property <string> batch-private-key: "";  // For decrypt with key
+    in-out property <int> batch-jobs: 0;  // 0 = auto (CPU count), 1-32 = manual
+    // Batch advanced options (Pro/Enterprise)
+    in-out property <string> batch-sign-key: "";  // Sign during batch encrypt
+    in-out property <string> batch-verify-key: "";  // Verify during batch decrypt
+    in-out property <int> batch-aead-algorithm: 0;  // 0=AES-256-GCM, 1=XChaCha20-Poly1305
+    in-out property <int> batch-kem-algorithm: 0;  // Index into kem-options
+    in-out property <int> batch-argon2-preset: 0;  // Argon2 preset for batch encrypt
+    callback batch-process();
+    callback browse-batch-files();
+    callback browse-batch-output();
+    callback browse-batch-recipient-key();
+    callback browse-batch-private-key();
+    callback browse-batch-sign-key();
+    callback browse-batch-verify-key();
+
+    // Shred options
+    in-out property <bool> shred-no-warning: false;  // Skip storage type warning
+    callback open-url(string);  // Open URL in default browser
+    callback clear-all();  // Clear all selected files, passwords, and keys
+    callback reset-state();  // Reset corrupted state files (rate limit, audit logs)
+
+    // Imported keys (contacts) list
+    in-out property <[KeyInfo]> imported-keys: [];
+    in-out property <bool> show-contacts-dialog: false;
+    in-out property <int> contacts-target: 0;  // 0=encrypt, 1=batch-encrypt, 2=batch-decrypt, 3=threshold
+    in-out property <int> selected-key-index: -1;
+    callback load-imported-keys();  // Load keys from storage
+    callback select-contact(int);   // Select a key by index
+    callback delete-contact(int);   // Delete a key by index
+
+    // Clear all fields for current operation
+    public function clear-current() {
+        // Clear file paths
+        input-file = "";
+        output-file = "";
+        // Clear encryption keys
+        encrypt-public-key = "";
+        encrypt-sign-key = "";
+        // Clear decryption keys
+        decrypt-private-key = "";
+        decrypt-verify-key = "";
+        // Clear signing/verification keys
+        sign-key-file = "";
+        sign-output-file = "";
+        verify-key-file = "";
+        // Clear batch keys
+        batch-sign-key = "";
+        batch-verify-key = "";
+        batch-files = "";
+        batch-output-dir = "";
+        batch-recipient-key = "";
+        batch-private-key = "";
+        // Clear keygen fields
+        keygen-output = "";
+        keygen-name = "";
+        keygen-passphrase = "";
+        enc-keygen-output = "";
+        enc-keygen-name = "";
+        enc-keygen-passphrase = "";
+        // Clear password fields
+        password-field-1 = "";
+        password-field-2 = "";
+        rekey-old-password = "";
+        rekey-new-password = "";
+        rekey-confirm-password = "";
+        // Clear error state
+        has-error = false;
+        error-message = "";
+        file-size-exceeded = false;
+        selected-file-size = "";
+        // Clear threshold split/combine fields
+        split-output-dir = "";
+        combine-share-files = "";
+        combine-output = "";
+        // Clear threshold encrypt/decrypt fields
+        thresh-encrypt-keys = [];
+        thresh-encrypt-output = "";
+        thresh-decrypt-keys = [];
+        thresh-decrypt-input = "";
+        thresh-decrypt-output = "";
+        // Reset status
+        status-message = "Ready";
+    }
+
+    in-out property <bool> has-threshold: false;
+    in-out property <bool> has-expanded-threshold: false;  // Enterprise: more M/N options
+    in-out property <int> split-threshold: 3;
+    in-out property <int> split-shares: 5;
+    in-out property <string> split-output-dir: "";
+    in-out property <string> combine-share-files: "";
+    in-out property <string> combine-output: "";
+    in-out property <int> combine-threshold: 3;
+    // Custom M/N input strings (parsed to int, allows any value 2-255)
+    in-out property <string> split-threshold-custom: "3";
+    in-out property <string> split-shares-custom: "5";
+    in-out property <string> combine-threshold-custom: "3";
+    in-out property <bool> use-custom-threshold: false;  // Toggle custom input mode
+    callback split-secret();
+    callback combine-shares();
+    callback browse-split-output();
+    callback browse-combine-shares();
+    callback browse-combine-output();
+
+    // M-of-N Threshold Encryption (encrypt to N keys, need M to decrypt)
+    in-out property <[string]> thresh-encrypt-keys: [];  // N recipient public key paths
+    in-out property <int> thresh-encrypt-m: 3;           // M = minimum keys needed
+    in-out property <string> thresh-encrypt-output: "";
+    in-out property <[string]> thresh-decrypt-keys: [];  // M private key paths for decryption
+    in-out property <string> thresh-decrypt-input: "";
+    in-out property <string> thresh-decrypt-output: "";
+    callback thresh-add-encrypt-key();      // Browse and add a public key
+    callback thresh-remove-encrypt-key(int); // Remove key at index
+    callback thresh-encrypt-file();         // Perform threshold encryption
+    callback thresh-add-decrypt-key();      // Browse and add a private key
+    callback thresh-remove-decrypt-key(int); // Remove key at index
+    callback thresh-decrypt-file();         // Perform threshold decryption
+    callback browse-thresh-encrypt-output();
+    callback browse-thresh-decrypt-input();
+    callback browse-thresh-decrypt-output();
+
+    pure public function theme() -> Theme {
+        dark-mode ? Themes.dark : Themes.light
+    }
+}
+
+// Navigation item - website-style with accent underline
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <string> index: "";
+    callback clicked();
+
+    height: 32px;
+    background: transparent;
+
+    // Accent indicator bar
+    Rectangle {
+        x: 0;
+        width: 2px;
+        height: parent.height;
+        background: active ? AppState.theme().accent : transparent;
+    }
+
+    // Index number (website-style)
+    if index != "": Text {
+        x: 12px;
+        y: 2px;
+        text: index;
+        font-size: 8px;
+        color: active ? AppState.theme().accent : AppState.theme().text-muted;
+        opacity: ta.has-hover || active ? 1.0 : 0.0;
+
+        animate opacity { duration: 150ms; }
+    }
+
+    Text {
+        x: 12px;
+        text: label;
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.5px;
+        color: active ? AppState.theme().text : AppState.theme().text-secondary;
+        vertical-alignment: center;
+    }
+
+    // Underline on hover (website-style)
+    Rectangle {
+        x: 12px;
+        y: parent.height - 2px;
+        width: ta.has-hover && !active ? 40px : 0px;
+        height: 1px;
+        background: AppState.theme().accent;
+
+        animate width { duration: 200ms; easing: ease-out; }
+    }
+
+    ta := TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.clicked(); }
+    }
+
+    states [
+        hover when ta.has-hover && !active: {
+            background: AppState.theme().surface-alt;
+        }
+    ]
+
+    animate background { duration: 100ms; }
+}
+
+// Section label - website-style uppercase mono
+component SectionLabel inherits Rectangle {
+    in property <string> text;
+    height: 20px;
+
+    Text {
+        text: root.text;
+        font-size: 10px;
+        font-weight: 600;
+        color: AppState.theme().text-muted;
+        letter-spacing: 1.5px;
+        vertical-alignment: center;
+    }
+}
+
+// Action button - website-style with mono font and transitions
+component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    in property <bool> ghost: false;
+    callback clicked();
+
+    height: 38px;
+    min-width: 100px;
+    background: !enabled ? AppState.theme().surface-alt :
+                danger ? AppState.theme().danger :
+                ghost ? transparent : AppState.theme().accent;
+    border-width: 1px;
+    border-color: !enabled ? AppState.theme().border :
+                  danger ? AppState.theme().danger :
+                  ghost ? AppState.theme().border : AppState.theme().accent;
+    border-radius: 4px;
+    opacity: enabled ? 1.0 : 0.5;
+
+    Text {
+        text: label;
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.8px;
+        color: danger ? #ffffff :
+               ghost ? AppState.theme().text :
+               AppState.theme().accent-text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    states [
+        hover when ta.has-hover && root.enabled && !danger && !ghost: {
+            background: transparent;
+            border-color: AppState.theme().accent;
+            // Text color changes on hover via button style
+        }
+        hover when ta.has-hover && root.enabled && ghost: {
+            background: AppState.theme().surface-alt;
+            border-color: AppState.theme().text-secondary;
+        }
+    ]
+
+    animate background { duration: 150ms; }
+    animate border-color { duration: 150ms; }
+}
+
+// File picker - with editable path input
+component FilePicker inherits Rectangle {
+    in-out property <string> path;
+    in property <string> placeholder: "Enter path or click Browse...";
+    callback browse();
+
+    height: 42px;
+    background: AppState.theme().surface;
+    border-width: 1px;
+    border-color: AppState.theme().border;
+    border-radius: 4px;
+
+    HorizontalBox {
+        padding-left: 4px;
+        padding-right: 6px;
+        spacing: 8px;
+
+        // Editable text input for path
+        LineEdit {
+            text <=> root.path;
+            placeholder-text: placeholder;
+            horizontal-stretch: 1;
+        }
+
+        Rectangle {
+            width: 80px;
+            height: 32px;
+            background: AppState.theme().surface-alt;
+            border-width: 1px;
+            border-color: AppState.theme().border;
+            border-radius: 4px;
+
+            Text {
+                text: "Browse";
+                font-size: 12px;
+                font-weight: 500;
+                color: AppState.theme().text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            ta := TouchArea {
+                clicked => { root.browse(); }
+            }
+
+            states [
+                hover when ta.has-hover: {
+                    background: AppState.theme().accent;
+                    border-color: AppState.theme().accent;
+                }
+            ]
+
+            animate background { duration: 100ms; }
+            animate border-color { duration: 100ms; }
+        }
+    }
+
+    animate border-color { duration: 100ms; }
+}
+
+// Toggle - website-style minimal switch
+component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+
+    height: 28px;
+
+    HorizontalBox {
+        spacing: 12px;
+        padding-top: 2px;
+        padding-bottom: 2px;
+
+        Rectangle {
+            width: 40px;
+            height: 22px;
+            background: checked ? AppState.theme().accent : AppState.theme().border;
+            border-radius: 11px;
+
+            Rectangle {
+                x: checked ? 20px : 2px;
+                y: 2px;
+                width: 18px;
+                height: 18px;
+                background: checked ? AppState.theme().accent-text : AppState.theme().text;
+                border-radius: 9px;
+
+                animate x { duration: 150ms; easing: ease-out; }
+            }
+
+            TouchArea {
+                clicked => {
+                    root.checked = !root.checked;
+                    root.toggled(root.checked);
+                }
+            }
+
+            animate background { duration: 150ms; }
+        }
+
+        Text {
+            text: label;
+            font-size: 13px;
+            font-weight: 500;
+            color: AppState.theme().text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// Panel container - website-style card with subtle border
+component Panel inherits Rectangle {
+    in property <string> title: "";
+    in property <string> subtitle: "";
+
+    background: AppState.theme().surface;
+    border-width: 1px;
+    border-color: AppState.theme().border;
+    border-radius: 6px;
+
+    VerticalBox {
+        padding: 16px;
+        spacing: 14px;
+
+        if title != "": VerticalBox {
+            spacing: 4px;
+            Text {
+                text: title;
+                font-size: 14px;
+                font-weight: 600;
+                color: AppState.theme().text;
+            }
+            if subtitle != "": Text {
+                text: subtitle;
+                font-size: 11px;
+                color: AppState.theme().text-secondary;
+            }
+        }
+
+        @children
+    }
+}
+
+// View header - website-style section title
+component ViewHeader inherits VerticalBox {
+    in property <string> title;
+    in property <string> index: "";
+    spacing: 8px;
+
+    if index != "": Rectangle {
+        height: 22px;
+        width: 36px;
+        background: AppState.theme().accent-dim;
+        border-width: 1px;
+        border-color: AppState.theme().accent;
+
+        Text {
+            text: index;
+            font-size: 10px;
+            font-weight: 500;
+            letter-spacing: 1px;
+            color: AppState.theme().accent;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Text {
+        text: title;
+        font-size: 28px;
+        font-weight: 400;
+        letter-spacing: -0.5px;
+        color: AppState.theme().text;
+    }
+}
+
+// Modal backdrop - website-style dark overlay
+component Backdrop inherits Rectangle {
+    in property <bool> show: false;
+    visible: show;
+    background: #000000e6;
+
+    // Note: No TouchArea here - it blocks keyboard input to children
+    @children
+}
+
+// Dialog box - website-style minimal modal
+component Dialog inherits Backdrop {
+    in property <string> title;
+    in property <int> dialog-height: 180;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 420px;
+        height: dialog-height * 1px;
+        background: AppState.theme().surface-alt;
+        border-width: 1px;
+        border-color: AppState.theme().border;
+        border-radius: 8px;
+
+        VerticalBox {
+            padding: 24px;
+            spacing: 20px;
+
+            Text {
+                text: title;
+                font-size: 16px;
+                font-weight: 600;
+                color: AppState.theme().text;
+            }
+
+            @children
+        }
+    }
+}
+
+// Password dialog
+component PasswordDialog inherits Dialog {
+    in property <bool> confirm-mode: false;
+    callback submit(string);
+    callback cancel();
+
+    dialog-height: confirm-mode ? 240 : 190;
+
+    VerticalBox {
+        spacing: 12px;
+
+        LineEdit {
+            placeholder-text: "Password";
+            input-type: password;
+            text <=> AppState.password-field-1;
+        }
+
+        if confirm-mode: LineEdit {
+            placeholder-text: "Confirm password";
+            input-type: password;
+            text <=> AppState.password-field-2;
+        }
+    }
+
+    HorizontalBox {
+        spacing: 12px;
+        Rectangle { horizontal-stretch: 1; }
+
+        ActionButton {
+            label: "Cancel";
+            ghost: true;
+            clicked => { root.cancel(); }
+        }
+
+        ActionButton {
+            label: "Continue";
+            clicked => { root.submit(AppState.password-field-1); }
+        }
+    }
+}
+
+// Rekey dialog
+component RekeyDialog inherits Dialog {
+    title: "Change Password";
+    dialog-height: 320;
+
+    out property <bool> match: AppState.rekey-new-password == AppState.rekey-confirm-password;
+    out property <bool> valid: AppState.rekey-old-password != "" && AppState.rekey-new-password != "" && match;
+    callback submit(string, string);
+    callback cancel();
+
+    VerticalBox {
+        spacing: 12px;
+
+        LineEdit {
+            placeholder-text: "Current password";
+            input-type: password;
+            text <=> AppState.rekey-old-password;
+        }
+
+        LineEdit {
+            placeholder-text: "New password";
+            input-type: password;
+            text <=> AppState.rekey-new-password;
+        }
+
+        LineEdit {
+            placeholder-text: "Confirm new password";
+            input-type: password;
+            text <=> AppState.rekey-confirm-password;
+        }
+
+        if !match && AppState.rekey-confirm-password != "": Text {
+            text: "Passwords don't match";
+            font-size: 12px;
+            color: AppState.theme().danger;
+        }
+    }
+
+    HorizontalBox {
+        spacing: 12px;
+        Rectangle { horizontal-stretch: 1; }
+
+        ActionButton {
+            label: "Cancel";
+            ghost: true;
+            clicked => { root.cancel(); }
+        }
+
+        ActionButton {
+            label: "Change";
+            enabled: valid;
+            clicked => { root.submit(AppState.rekey-old-password, AppState.rekey-new-password); }
+        }
+    }
+}
+
+// Alert dialog with close button and draggable title bar
+component AlertDialog inherits Backdrop {
+    in property <string> title;
+    in property <string> message;
+    in property <bool> is-error: false;
+    callback dismiss();
+
+    // Dragging support
+    property <length> dialog-x: (root.width - 420px) / 2;
+    property <length> dialog-y: (root.height - 180px) / 2;
+    property <length> drag-start-x: 0px;
+    property <length> drag-start-y: 0px;
+
+    Rectangle {
+        x: dialog-x;
+        y: dialog-y;
+        width: 420px;
+        height: 180px;
+        background: AppState.theme().surface-alt;
+        border-width: 1px;
+        border-color: is-error ? AppState.theme().danger : AppState.theme().border;
+        border-radius: 8px;
+
+        VerticalBox {
+            padding: 0px;
+            spacing: 0px;
+
+            // Title bar with drag area and close button
+            Rectangle {
+                height: 44px;
+                background: transparent;
+
+                // Drag area
+                TouchArea {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width - 44px;
+                    height: parent.height;
+                    mouse-cursor: move;
+                    moved => {
+                        dialog-x = dialog-x + (self.mouse-x - self.pressed-x);
+                        dialog-y = dialog-y + (self.mouse-y - self.pressed-y);
+                    }
+                }
+
+                HorizontalBox {
+                    padding-left: 24px;
+                    padding-right: 8px;
+                    padding-top: 12px;
+
+                    Text {
+                        text: title;
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: is-error ? AppState.theme().danger : AppState.theme().text;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    // Close button (X)
+                    Rectangle {
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 4px;
+                        background: close-touch.has-hover ? AppState.theme().surface : transparent;
+
+                        Text {
+                            text: "✕";
+                            font-size: 16px;
+                            color: AppState.theme().text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        close-touch := TouchArea {
+                            clicked => { root.dismiss(); }
+                            mouse-cursor: pointer;
+                        }
+                    }
+                }
+            }
+
+            // Message content
+            Rectangle {
+                vertical-stretch: 1;
+                VerticalBox {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-bottom: 16px;
+
+                    Text {
+                        text: message;
+                        font-size: 14px;
+                        color: AppState.theme().text;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    HorizontalBox {
+                        Rectangle { horizontal-stretch: 1; }
+                        ActionButton {
+                            label: "OK";
+                            danger: is-error;
+                            clicked => { root.dismiss(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Progress dialog - Simple wait message
+component ProgressDialog inherits Dialog {
+    in property <float> value: 0.0;
+    callback cancel();
+
+    dialog-height: 120;
+
+    VerticalBox {
+        alignment: center;
+        spacing: 20px;
+
+        Text {
+            text: "Please wait...";
+            font-size: 16px;
+            font-weight: 500;
+            color: AppState.theme().text;
+            horizontal-alignment: center;
+        }
+
+        ActionButton {
+            label: "Cancel";
+            ghost: true;
+            clicked => { root.cancel(); }
+        }
+    }
+}
+
+// Contacts dialog - shows imported keys
+component ContactsDialog inherits Backdrop {
+    callback close();
+    callback select-key(int);
+    callback delete-key(int);
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 450px;
+        height: 400px;
+        background: AppState.theme().surface-alt;
+        border-width: 1px;
+        border-color: AppState.theme().border;
+        border-radius: 8px;
+
+        VerticalBox {
+            padding: 24px;
+            spacing: 16px;
+
+            HorizontalBox {
+                Text {
+                    text: "Contacts (Imported Keys)";
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: AppState.theme().text;
+                    horizontal-stretch: 1;
+                }
+                ActionButton {
+                    label: "Close";
+                    ghost: true;
+                    clicked => { root.close(); }
+                }
+            }
+
+            Text {
+                text: AppState.imported-keys.length == 0 ?
+                      "No keys imported yet. Import public keys in the Keys tab." :
+                      "Select a key to use:";
+                font-size: 13px;
+                color: AppState.theme().text-muted;
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+
+                VerticalBox {
+                    spacing: 8px;
+                    padding-right: 8px;
+
+                    for key[index] in AppState.imported-keys: Rectangle {
+                        height: 60px;
+                        background: AppState.theme().surface;
+                        border-width: 1px;
+                        border-color: AppState.theme().border;
+                        border-radius: 6px;
+
+                        HorizontalBox {
+                            padding: 12px;
+                            spacing: 12px;
+
+                            // Key icon
+                            Rectangle {
+                                width: 36px;
+                                height: 36px;
+                                background: AppState.theme().accent-dim;
+                                border-radius: 18px;
+
+                                Text {
+                                    text: key.key-type == "encryption" ? "E" : "S";
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    color: AppState.theme().accent;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            // Key info
+                            VerticalBox {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                alignment: center;
+
+                                Text {
+                                    text: key.name;
+                                    font-size: 14px;
+                                    font-weight: 500;
+                                    color: AppState.theme().text;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: key.key-type == "encryption" ? "Encryption Key" : "Signing Key";
+                                    font-size: 11px;
+                                    color: AppState.theme().text-muted;
+                                }
+                            }
+
+                            // Select button
+                            ActionButton {
+                                label: "Select";
+                                clicked => { root.select-key(index); }
+                            }
+
+                            // Delete button
+                            ActionButton {
+                                label: "X";
+                                ghost: true;
+                                clicked => { root.delete-key(index); }
+                            }
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-key(index); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Encrypt view
+component EncryptView inherits VerticalBox {
+    padding: 32px;
+    spacing: 20px;
+
+    ViewHeader { title: "Encrypt"; }
+
+    Panel {
+        title: "Source";
+        subtitle: "Select a file or folder to encrypt";
+        VerticalBox {
+            spacing: 8px;
+
+            HorizontalBox {
+                spacing: 8px;
+
+                LineEdit {
+                    text <=> AppState.input-file;
+                    placeholder-text: "File or folder path";
+                    horizontal-stretch: 1;
+                }
+
+                Rectangle {
+                    width: 80px;
+                    height: 32px;
+                    background: AppState.theme().surface-alt;
+                    border-width: 1px;
+                    border-color: AppState.theme().border;
+                    border-radius: 4px;
+
+                    Text {
+                        text: "File";
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: AppState.theme().text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => { AppState.browse-input(); }
+                    }
+                }
+
+                Rectangle {
+                    width: 80px;
+                    height: 32px;
+                    background: AppState.theme().surface-alt;
+                    border-width: 1px;
+                    border-color: AppState.theme().border;
+                    border-radius: 4px;
+
+                    Text {
+                        text: "Folder";
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: AppState.theme().text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => { AppState.browse-input-folder(); }
+                    }
+                }
+            }
+
+            Text {
+                text: "Folders will be archived (tar) before encryption";
+                font-size: 11px;
+                color: AppState.theme().text-muted;
+            }
+        }
+    }
+
+    Panel {
+        title: "Destination";
+        FilePicker {
+            path <=> AppState.output-file;
+            placeholder: "Save encrypted file as";
+            browse => { AppState.browse-output(); }
+        }
+    }
+
+    Panel {
+        title: "Encryption Method";
+        VerticalBox {
+            spacing: 14px;
+
+            // Password-only mode (shown when recipient encryption UI is disabled)
+            if !AppState.has-kem: VerticalBox {
+                spacing: 8px;
+
+                HorizontalBox {
+                    spacing: 12px;
+                    Text {
+                        text: "Method";
+                        font-size: 13px;
+                        color: AppState.theme().text-secondary;
+                        vertical-alignment: center;
+                        width: 100px;
+                    }
+                    Text {
+                        text: "Password + Ephemeral ML-KEM";
+                        font-size: 13px;
+                        color: AppState.theme().text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                HorizontalBox {
+                    spacing: 12px;
+                    Text {
+                        text: "Cipher";
+                        font-size: 13px;
+                        color: AppState.theme().text-secondary;
+                        vertical-alignment: center;
+                        width: 100px;
+                    }
+                    Text {
+                        text: "AES-256-GCM (Quantum-Safe Hybrid)";
+                        font-size: 13px;
+                        color: AppState.theme().text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                HorizontalBox {
+                    spacing: 12px;
+                    Text {
+                        text: "Max Size";
+                        font-size: 13px;
+                        color: AppState.theme().text-secondary;
+                        vertical-alignment: center;
+                        width: 100px;
+                    }
+                    Text {
+                        text: AppState.max-file-size;
+                        font-size: 13px;
+                        color: AppState.theme().text;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // Encryption method selection - shown when recipient encryption is available
+            if AppState.has-kem: HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Method";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: ["Password", "Public Key", "Password + Key"];
+                    current-index <=> AppState.encrypt-mode;
+                }
+            }
+
+            // Public key picker for recipient encryption (when mode > 0)
+            if AppState.has-kem && AppState.encrypt-mode > 0: HorizontalBox {
+                spacing: 8px;
+                FilePicker {
+                    horizontal-stretch: 1;
+                    path <=> AppState.encrypt-public-key;
+                    placeholder: "Select recipient's public key";
+                    browse => { AppState.browse-encrypt-key(); }
+                }
+                ActionButton {
+                    label: "Contacts";
+                    ghost: true;
+                    clicked => {
+                        AppState.contacts-target = 0;
+                        AppState.load-imported-keys();
+                        AppState.show-contacts-dialog = true;
+                    }
+                }
+            }
+
+            // KEM algorithm selection for recipient key encryption
+            if AppState.has-kem && AppState.encrypt-mode > 0: HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "KEM";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: AppState.kem-options;
+                    current-index <=> AppState.kem-algorithm;
+                }
+            }
+        }
+    }
+
+    // File size exceeded warning
+    if AppState.file-size-exceeded: Rectangle {
+        height: 48px;
+        background: AppState.theme().danger;
+        opacity: 0.15;
+        border-width: 1px;
+        border-color: AppState.theme().danger;
+        border-radius: 6px;
+
+        HorizontalBox {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 12px;
+
+            Text {
+                text: "⚠";
+                font-size: 18px;
+                color: AppState.theme().danger;
+                vertical-alignment: center;
+            }
+            Text {
+                text: "File size (" + AppState.selected-file-size + ") exceeds " + AppState.tier + " tier limit of " + AppState.max-file-size;
+                font-size: 13px;
+                font-weight: 500;
+                color: AppState.theme().danger;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    Panel {
+        title: "Options";
+        VerticalBox {
+            spacing: 12px;
+            Switch {
+                label: "Compress before encrypting";
+                checked <=> AppState.compress;
+            }
+            Switch {
+                label: "Paranoid padding (hide file size)";
+                checked <=> AppState.paranoid-padding;
+            }
+            Switch {
+                label: "Delete original after encryption";
+                checked <=> AppState.delete-original;
+            }
+            Switch {
+                label: "Force overwrite existing files";
+                checked <=> AppState.force-overwrite;
+            }
+        }
+    }
+
+    // Sign during encryption (Pro/Enterprise)
+    if AppState.has-audit: Panel {
+        title: "Sign File";
+        subtitle: "Optionally sign the encrypted file";
+
+        VerticalBox {
+            spacing: 12px;
+            FilePicker {
+                path <=> AppState.encrypt-sign-key;
+                placeholder: "Signing private key (optional)";
+                browse => { AppState.browse-encrypt-sign-key(); }
+            }
+            Text {
+                text: "If provided, the encrypted file will be signed with your private key";
+                font-size: 11px;
+                color: AppState.theme().text-muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if AppState.has-algorithm-select: Panel {
+        title: "Advanced";
+        subtitle: AppState.tier;
+        VerticalBox {
+            spacing: 14px;
+
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Algorithm";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: ["AES-256-GCM", "XChaCha20-Poly1305"];
+                    current-index <=> AppState.aead-algorithm;
+                }
+            }
+
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Security";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: AppState.argon2-preset-options;
+                    current-index <=> AppState.argon2-preset;
+                    enabled: !AppState.argon2-custom-enabled;
+                    selected(val) => {
+                        // Map preset to memory values for backwards compatibility
+                        if AppState.argon2-preset == 0 { AppState.argon2-memory = 131072; }  // Standard 128 MB
+                        else if AppState.argon2-preset == 1 { AppState.argon2-memory = 262144; }  // High 256 MB
+                        else { AppState.argon2-memory = 524288; }  // Maximum 512 MB
+                    }
+                }
+            }
+
+            // Custom Argon2 parameters (Enterprise only)
+            if AppState.has-custom-argon2: VerticalBox {
+                spacing: 10px;
+
+                Switch {
+                    label: "Custom parameters (advanced)";
+                    checked <=> AppState.argon2-custom-enabled;
+                }
+
+                if AppState.argon2-custom-enabled: VerticalBox {
+                    spacing: 8px;
+
+                    HorizontalBox {
+                        spacing: 12px;
+                        Text {
+                            text: "Memory (MB)";
+                            font-size: 12px;
+                            color: AppState.theme().text-secondary;
+                            vertical-alignment: center;
+                            width: 100px;
+                        }
+                        LineEdit {
+                            text: "\{AppState.argon2-custom-memory / 1024}";
+                            input-type: number;
+                            horizontal-stretch: 1;
+                            edited(val) => {
+                                AppState.argon2-custom-memory = max(64, min(4096, val.to-float() * 1024));
+                            }
+                        }
+                        Text {
+                            text: "64-4096";
+                            font-size: 11px;
+                            color: AppState.theme().text-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    HorizontalBox {
+                        spacing: 12px;
+                        Text {
+                            text: "Iterations";
+                            font-size: 12px;
+                            color: AppState.theme().text-secondary;
+                            vertical-alignment: center;
+                            width: 100px;
+                        }
+                        LineEdit {
+                            text: "\{AppState.argon2-custom-iterations}";
+                            input-type: number;
+                            horizontal-stretch: 1;
+                            edited(val) => {
+                                AppState.argon2-custom-iterations = max(1, min(100, val.to-float()));
+                            }
+                        }
+                        Text {
+                            text: "1-100";
+                            font-size: 11px;
+                            color: AppState.theme().text-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    HorizontalBox {
+                        spacing: 12px;
+                        Text {
+                            text: "Parallelism";
+                            font-size: 12px;
+                            color: AppState.theme().text-secondary;
+                            vertical-alignment: center;
+                            width: 100px;
+                        }
+                        LineEdit {
+                            text: "\{AppState.argon2-custom-parallelism}";
+                            input-type: number;
+                            horizontal-stretch: 1;
+                            edited(val) => {
+                                AppState.argon2-custom-parallelism = max(1, min(32, val.to-float()));
+                            }
+                        }
+                        Text {
+                            text: "1-32";
+                            font-size: 11px;
+                            color: AppState.theme().text-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        text: "⚠ Higher values increase security but slow down encryption";
+                        font-size: 11px;
+                        color: AppState.theme().warning;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    HorizontalBox {
+        spacing: 12px;
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton {
+            label: "Clear";
+            ghost: true;
+            enabled: !AppState.is-busy;
+            clicked => { AppState.clear-current(); }
+        }
+        ActionButton {
+            label: "Encrypt";
+            enabled: AppState.input-file != "" && !AppState.is-busy &&
+                     !AppState.file-size-exceeded &&
+                     (AppState.encrypt-mode == 0 || AppState.encrypt-public-key != "");
+            clicked => { AppState.encrypt(); }
+        }
+    }
+}
+
+// Decrypt view
+component DecryptView inherits VerticalBox {
+    padding: 32px;
+    spacing: 24px;
+
+    ViewHeader { title: "Decrypt"; }
+
+    Panel {
+        title: "Encrypted File";
+        FilePicker {
+            path <=> AppState.input-file;
+            placeholder: "Select file to decrypt";
+            browse => { AppState.browse-input(); }
+        }
+    }
+
+    Panel {
+        title: "Destination";
+        FilePicker {
+            path <=> AppState.output-file;
+            placeholder: "Save decrypted file as";
+            browse => { AppState.browse-output(); }
+        }
+    }
+
+    // Decryption method selection (shown when recipient encryption is available)
+    if AppState.has-kem: Panel {
+        title: "Decryption Method";
+        VerticalBox {
+            spacing: 14px;
+
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Method";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: ["Password", "Private Key", "Key + Password"];
+                    current-index <=> AppState.decrypt-mode;
+                }
+            }
+
+            // Private key picker (shown when using private key mode 1 or 2)
+            if AppState.decrypt-mode >= 1: FilePicker {
+                path <=> AppState.decrypt-private-key;
+                placeholder: "Select your private key";
+                browse => { AppState.browse-decrypt-key(); }
+            }
+
+            if AppState.decrypt-mode == 1: Text {
+                text: "Use this to decrypt files encrypted to your public key";
+                font-size: 12px;
+                color: AppState.theme().text-muted;
+            }
+
+            if AppState.decrypt-mode == 2: Text {
+                text: "Use this for hybrid-encrypted files (requires both key AND password)";
+                font-size: 12px;
+                color: AppState.theme().text-muted;
+            }
+        }
+    }
+
+    // Verify signature during decryption (optional)
+    Panel {
+        title: "Signature Verification";
+        subtitle: "Optionally verify file signature";
+
+        VerticalBox {
+            spacing: 12px;
+            FilePicker {
+                path <=> AppState.decrypt-verify-key;
+                placeholder: "Signer's public key (optional)";
+                browse => { AppState.browse-decrypt-verify-key(); }
+            }
+            Text {
+                text: "If the file was signed, provide the signer's public key to verify authenticity";
+                font-size: 11px;
+                color: AppState.theme().text-muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    Panel {
+        title: "Options";
+        VerticalBox {
+            spacing: 12px;
+
+            Switch {
+                label: "Verify only (check integrity without writing)";
+                checked <=> AppState.verify-only;
+            }
+
+            if AppState.verify-only: Text {
+                text: "File will be verified but not decrypted to disk";
+                font-size: 12px;
+                color: AppState.theme().text-muted;
+            }
+
+            Switch {
+                label: "Show file metadata only";
+                checked <=> AppState.show-metadata;
+            }
+
+            if AppState.show-metadata: Text {
+                text: "Display file information without decrypting";
+                font-size: 12px;
+                color: AppState.theme().text-muted;
+            }
+
+            Switch {
+                label: "Force overwrite existing files";
+                checked <=> AppState.force-overwrite;
+            }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    HorizontalBox {
+        spacing: 12px;
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton {
+            label: "Clear";
+            ghost: true;
+            enabled: !AppState.is-busy;
+            clicked => { AppState.clear-current(); }
+        }
+        // Show different button based on decrypt mode
+        if AppState.decrypt-mode == 0 || !AppState.has-kem: ActionButton {
+            label: AppState.verify-only ? "Verify" : "Decrypt";
+            enabled: AppState.input-file != "" && !AppState.is-busy;
+            clicked => { AppState.decrypt(); }
+        }
+        if AppState.decrypt-mode == 1 && AppState.has-kem: ActionButton {
+            label: AppState.verify-only ? "Verify with Key" : "Decrypt with Key";
+            enabled: AppState.input-file != "" && AppState.decrypt-private-key != "" && !AppState.is-busy;
+            clicked => { AppState.decrypt-with-key(); }
+        }
+        if AppState.decrypt-mode == 2 && AppState.has-kem: ActionButton {
+            label: AppState.verify-only ? "Verify (Key + Password)" : "Decrypt (Key + Password)";
+            enabled: AppState.input-file != "" && AppState.decrypt-private-key != "" && !AppState.is-busy;
+            clicked => { AppState.decrypt-hybrid(); }
+        }
+    }
+}
+
+// Keys view
+component KeysView inherits VerticalBox {
+    padding: 32px;
+    spacing: 24px;
+
+    ViewHeader { title: "Keys"; }
+
+    // Encryption keypair generation (ML-KEM) - shown when recipient encryption available
+    if AppState.has-kem: Panel {
+        title: "Generate Encryption Keypair";
+        subtitle: "Create ML-KEM keys for recipient-based encryption";
+
+        VerticalBox {
+            spacing: 14px;
+
+            // Name/identifier
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Name";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                LineEdit {
+                    text <=> AppState.enc-keygen-name;
+                    placeholder-text: "Your name or key identifier (e.g., John Doe)";
+                    horizontal-stretch: 1;
+                }
+            }
+
+            // Passphrase to protect private key
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Passphrase";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                LineEdit {
+                    text <=> AppState.enc-keygen-passphrase;
+                    placeholder-text: "Passphrase to protect private key (optional)";
+                    horizontal-stretch: 1;
+                    input-type: password;
+                }
+            }
+
+            // Security level
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Security Level";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: AppState.kem-options;
+                    current-index <=> AppState.kem-keygen-algorithm;
+                }
+            }
+
+            // Save location
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Save to";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                LineEdit {
+                    text <=> AppState.enc-keygen-output;
+                    placeholder-text: "Full path for key file (browse to select folder)";
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: 90px;
+                    height: 32px;
+                    background: AppState.theme().surface-alt;
+                    border-width: 1px;
+                    border-color: AppState.theme().border;
+                    border-radius: 4px;
+                    Text {
+                        text: "Select Folder";
+                        font-size: 12px;
+                        color: AppState.theme().text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { AppState.browse-enc-keygen-output(); } }
+                }
+            }
+
+            Text {
+                text: "Creates two files: private key (keep secret) and .pub public key (share with others)";
+                font-size: 11px;
+                color: AppState.theme().text-muted;
+                wrap: word-wrap;
+            }
+
+            HorizontalBox {
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "Generate Encryption Key";
+                    enabled: AppState.enc-keygen-output != "" && AppState.enc-keygen-name != "" && !AppState.is-busy;
+                    clicked => { AppState.enc-keygen(); }
+                }
+            }
+        }
+    }
+
+    Panel {
+        title: "Generate Signing Keypair";
+        subtitle: "Create ML-DSA keys for file signatures";
+
+        VerticalBox {
+            spacing: 14px;
+
+            // Name/identifier
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Name";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                LineEdit {
+                    text <=> AppState.keygen-name;
+                    placeholder-text: "Your name or key identifier (e.g., John Doe)";
+                    horizontal-stretch: 1;
+                }
+            }
+
+            // Passphrase to protect private key
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Passphrase";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                LineEdit {
+                    text <=> AppState.keygen-passphrase;
+                    placeholder-text: "Passphrase to protect private key (optional)";
+                    horizontal-stretch: 1;
+                    input-type: password;
+                }
+            }
+
+            // Security level
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Security Level";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: AppState.dsa-options;
+                    current-index <=> AppState.sig-algorithm;
+                }
+            }
+
+            // Save location
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Save to";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                LineEdit {
+                    text <=> AppState.keygen-output;
+                    placeholder-text: "Full path for key file (browse to select folder)";
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: 90px;
+                    height: 32px;
+                    background: AppState.theme().surface-alt;
+                    border-width: 1px;
+                    border-color: AppState.theme().border;
+                    border-radius: 4px;
+                    Text {
+                        text: "Select Folder";
+                        font-size: 12px;
+                        color: AppState.theme().text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { AppState.browse-keygen-output(); } }
+                }
+            }
+
+            Text {
+                text: "Creates two files: private key (keep secret) and .pub public key (share for verification)";
+                font-size: 11px;
+                color: AppState.theme().text-muted;
+                wrap: word-wrap;
+            }
+
+            HorizontalBox {
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "Generate Signing Key";
+                    enabled: AppState.keygen-output != "" && AppState.keygen-name != "" && !AppState.is-busy;
+                    clicked => { AppState.keygen(); }
+                }
+            }
+        }
+    }
+
+    Panel {
+        title: "Import Key";
+
+        VerticalBox {
+            spacing: 16px;
+
+            FilePicker {
+                path <=> AppState.key-import-file;
+                placeholder: "Select key file";
+                browse => { AppState.browse-key-import(); }
+            }
+
+            HorizontalBox {
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "Import";
+                    enabled: AppState.key-import-file != "" && !AppState.is-busy;
+                    clicked => { AppState.key-import(); }
+                }
+            }
+        }
+    }
+
+    // Export Key panel (Pro/Enterprise)
+    if AppState.has-audit: Panel {
+        title: "Export Key";
+        subtitle: "Export a key from the keystore";
+
+        VerticalBox {
+            spacing: 16px;
+
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Key Name";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                LineEdit {
+                    text <=> AppState.key-export-name;
+                    placeholder-text: "Name of key to export";
+                    horizontal-stretch: 1;
+                }
+            }
+
+            FilePicker {
+                path <=> AppState.key-export-file;
+                placeholder: "Export destination";
+                browse => { AppState.browse-key-export(); }
+            }
+
+            HorizontalBox {
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "Export";
+                    enabled: AppState.key-export-name != "" && AppState.key-export-file != "" && !AppState.is-busy;
+                    clicked => { AppState.key-export(); }
+                }
+            }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    HorizontalBox {
+        spacing: 12px;
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton {
+            label: "Clear All";
+            ghost: true;
+            enabled: !AppState.is-busy;
+            clicked => { AppState.clear-current(); }
+        }
+    }
+}
+
+// Shred view
+component ShredView inherits VerticalBox {
+    padding: 32px;
+    spacing: 24px;
+
+    ViewHeader { title: "Secure Delete"; }
+
+    Panel {
+        title: "File to Delete";
+        subtitle: "Overwrites data before removing";
+
+        VerticalBox {
+            spacing: 16px;
+
+            FilePicker {
+                path <=> AppState.input-file;
+                placeholder: "Select file to destroy";
+                browse => { AppState.browse-input(); }
+            }
+
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Passes";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: ["1 pass", "3 passes", "7 passes", "35 passes"];
+                    current-index: 1;
+                    selected(val) => {
+                        if val == "1 pass" { AppState.shred-passes = 1; }
+                        else if val == "3 passes" { AppState.shred-passes = 3; }
+                        else if val == "7 passes" { AppState.shred-passes = 7; }
+                        else { AppState.shred-passes = 35; }
+                    }
+                }
+            }
+        }
+    }
+
+    Panel {
+        title: "Options";
+        VerticalBox {
+            spacing: 12px;
+            Switch {
+                label: "Skip storage type warning";
+                checked <=> AppState.shred-no-warning;
+            }
+            Text {
+                text: "⚠ SSD/NVMe drives may retain data due to wear leveling";
+                font-size: 11px;
+                color: AppState.theme().text-muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    HorizontalBox {
+        spacing: 12px;
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton {
+            label: "Clear";
+            ghost: true;
+            enabled: !AppState.is-busy;
+            clicked => { AppState.clear-current(); }
+        }
+        ActionButton {
+            label: "Delete Permanently";
+            danger: true;
+            enabled: AppState.input-file != "" && !AppState.is-busy;
+            clicked => { AppState.shred(); }
+        }
+    }
+}
+
+// Rekey view
+component RekeyView inherits VerticalBox {
+    padding: 32px;
+    spacing: 24px;
+
+    ViewHeader { title: "Change Password"; }
+
+    Panel {
+        title: "Encrypted File";
+        subtitle: "Change password without re-encrypting data";
+
+        FilePicker {
+            path <=> AppState.input-file;
+            placeholder: "Select encrypted file";
+            browse => { AppState.browse-input(); }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    HorizontalBox {
+        spacing: 12px;
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton {
+            label: "Clear";
+            ghost: true;
+            enabled: !AppState.is-busy;
+            clicked => { AppState.clear-current(); }
+        }
+        ActionButton {
+            label: "Change Password";
+            enabled: AppState.input-file != "" && !AppState.is-busy;
+            clicked => { AppState.rekey(); }
+        }
+    }
+}
+
+// Sign view
+component SignView inherits VerticalBox {
+    padding: 32px;
+    spacing: 24px;
+
+    ViewHeader { title: "Sign / Verify"; }
+
+    Panel {
+        title: "Sign File";
+
+        VerticalBox {
+            spacing: 16px;
+
+            FilePicker {
+                path <=> AppState.input-file;
+                placeholder: "File to sign";
+                browse => { AppState.browse-input(); }
+            }
+
+            FilePicker {
+                path <=> AppState.sign-key-file;
+                placeholder: "Private key";
+                browse => { AppState.browse-sign-key(); }
+            }
+
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Save to";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 60px;
+                }
+                LineEdit {
+                    text <=> AppState.sign-output-file;
+                    placeholder-text: "Output folder (optional, defaults to same folder as input)";
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: 90px;
+                    height: 32px;
+                    background: AppState.theme().surface-alt;
+                    border-width: 1px;
+                    border-color: AppState.theme().border;
+                    border-radius: 4px;
+                    Text {
+                        text: "Select Folder";
+                        font-size: 12px;
+                        color: AppState.theme().text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { AppState.browse-sign-output(); } }
+                }
+            }
+
+            Text {
+                text: "Signed file will be saved as <filename>.signed in the selected folder";
+                font-size: 11px;
+                color: AppState.theme().text-muted;
+            }
+
+            HorizontalBox {
+                spacing: 12px;
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "Sign";
+                    enabled: AppState.input-file != "" && AppState.sign-key-file != "" && !AppState.is-busy;
+                    clicked => { AppState.sign-file(); }
+                }
+            }
+        }
+    }
+
+    Panel {
+        title: "Verify Signature";
+
+        VerticalBox {
+            spacing: 16px;
+
+            FilePicker {
+                path <=> AppState.input-file;
+                placeholder: "Signed file";
+                browse => { AppState.browse-input(); }
+            }
+
+            FilePicker {
+                path <=> AppState.verify-key-file;
+                placeholder: "Public key";
+                browse => { AppState.browse-verify-key(); }
+            }
+
+            HorizontalBox {
+                spacing: 12px;
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "Verify";
+                    enabled: AppState.input-file != "" && AppState.verify-key-file != "" && !AppState.is-busy;
+                    clicked => { AppState.verify-file(); }
+                }
+            }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    HorizontalBox {
+        spacing: 12px;
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton {
+            label: "Clear All";
+            ghost: true;
+            enabled: !AppState.is-busy;
+            clicked => { AppState.clear-current(); }
+        }
+    }
+}
+
+// Batch view
+component BatchView inherits VerticalBox {
+    padding: 32px;
+    spacing: 24px;
+
+    ViewHeader { title: "Batch"; }
+
+    Panel {
+        title: "Batch Operation";
+
+        VerticalBox {
+            spacing: 16px;
+
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Operation";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: ["Encrypt", "Decrypt"];
+                    current-index <=> AppState.batch-operation;
+                }
+            }
+
+            // Encryption mode (only shown for encrypt operation)
+            if AppState.batch-operation == 0: HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Mode";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: ["Password", "Recipient Key", "Password + Key"];
+                    current-index <=> AppState.batch-encrypt-mode;
+                }
+            }
+
+            // Decryption mode (only shown for decrypt operation)
+            if AppState.batch-operation == 1: HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Mode";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: ["Password", "Private Key"];
+                    current-index <=> AppState.batch-encrypt-mode;
+                }
+            }
+
+            FilePicker {
+                path <=> AppState.batch-files;
+                placeholder: "Select files";
+                browse => { AppState.browse-batch-files(); }
+            }
+
+            FilePicker {
+                path <=> AppState.batch-output-dir;
+                placeholder: "Output directory (optional)";
+                browse => { AppState.browse-batch-output(); }
+            }
+
+            // Recipient key picker (for encrypt with recipient key or password+key)
+            if AppState.batch-operation == 0 && AppState.batch-encrypt-mode >= 1: HorizontalBox {
+                spacing: 8px;
+                FilePicker {
+                    horizontal-stretch: 1;
+                    path <=> AppState.batch-recipient-key;
+                    placeholder: "Recipient public key file";
+                    browse => { AppState.browse-batch-recipient-key(); }
+                }
+                ActionButton {
+                    label: "Contacts";
+                    ghost: true;
+                    clicked => {
+                        AppState.contacts-target = 1;
+                        AppState.load-imported-keys();
+                        AppState.show-contacts-dialog = true;
+                    }
+                }
+            }
+
+            // Private key picker (for decrypt with key)
+            if AppState.batch-operation == 1 && AppState.batch-encrypt-mode == 1: HorizontalBox {
+                spacing: 8px;
+                FilePicker {
+                    horizontal-stretch: 1;
+                    path <=> AppState.batch-private-key;
+                    placeholder: "Private key file";
+                    browse => { AppState.browse-batch-private-key(); }
+                }
+                ActionButton {
+                    label: "Contacts";
+                    ghost: true;
+                    clicked => {
+                        AppState.contacts-target = 2;
+                        AppState.load-imported-keys();
+                        AppState.show-contacts-dialog = true;
+                    }
+                }
+            }
+
+            if AppState.batch-operation == 0: Switch {
+                label: "Compress";
+                checked <=> AppState.compress;
+            }
+            if AppState.batch-operation == 0: Switch {
+                label: "Paranoid padding";
+                checked <=> AppState.paranoid-padding;
+            }
+
+            // Parallel jobs control
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Parallel jobs";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: ["Auto (CPU count)", "1", "2", "4", "8", "16"];
+                    current-index: 0;
+                    selected(val) => {
+                        if val == "Auto (CPU count)" { AppState.batch-jobs = 0; }
+                        else if val == "1" { AppState.batch-jobs = 1; }
+                        else if val == "2" { AppState.batch-jobs = 2; }
+                        else if val == "4" { AppState.batch-jobs = 4; }
+                        else if val == "8" { AppState.batch-jobs = 8; }
+                        else { AppState.batch-jobs = 16; }
+                    }
+                }
+            }
+        }
+    }
+
+    // Advanced options for batch operations
+    Panel {
+        title: "Advanced Options";
+
+        VerticalBox {
+            spacing: 14px;
+
+            // Sign during batch encrypt
+            if AppState.batch-operation == 0: FilePicker {
+                path <=> AppState.batch-sign-key;
+                placeholder: "Signing key (optional)";
+                browse => { AppState.browse-batch-sign-key(); }
+            }
+
+            // Verify during batch decrypt
+            if AppState.batch-operation == 1: FilePicker {
+                path <=> AppState.batch-verify-key;
+                placeholder: "Verify key (optional)";
+                browse => { AppState.browse-batch-verify-key(); }
+            }
+
+            // Algorithm selection for encrypt
+            if AppState.batch-operation == 0: HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Algorithm";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: ["AES-256-GCM", "XChaCha20-Poly1305"];
+                    current-index <=> AppState.batch-aead-algorithm;
+                }
+            }
+
+            // KEM selection for encrypt with recipient key
+            if AppState.batch-operation == 0 && AppState.batch-encrypt-mode >= 1: HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "KEM";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: AppState.kem-options;
+                    current-index <=> AppState.batch-kem-algorithm;
+                }
+            }
+
+            // Argon2 preset for encrypt
+            if AppState.batch-operation == 0: HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Security";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 100px;
+                }
+                ComboBox {
+                    model: AppState.argon2-preset-options;
+                    current-index <=> AppState.batch-argon2-preset;
+                }
+            }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    HorizontalBox {
+        spacing: 12px;
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton {
+            label: "Clear";
+            ghost: true;
+            enabled: !AppState.is-busy;
+            clicked => { AppState.clear-current(); }
+        }
+        ActionButton {
+            label: AppState.batch-operation == 0 ? "Encrypt All" : "Decrypt All";
+            enabled: AppState.batch-files != "" && !AppState.is-busy &&
+                     (AppState.batch-operation == 0 ?
+                         (AppState.batch-encrypt-mode == 0 || AppState.batch-recipient-key != "") :
+                         (AppState.batch-encrypt-mode == 0 || AppState.batch-private-key != ""));
+            clicked => { AppState.batch-process(); }
+        }
+    }
+}
+
+// Threshold view
+component ThresholdView inherits VerticalBox {
+    padding: 32px;
+    spacing: 24px;
+
+    ViewHeader { title: "Threshold"; }
+
+    Panel {
+        title: "Split Secret";
+        subtitle: "M-of-N Shamir sharing";
+
+        VerticalBox {
+            spacing: 16px;
+
+            FilePicker {
+                path <=> AppState.input-file;
+                placeholder: "File to split";
+                browse => { AppState.browse-input(); }
+            }
+
+            // Enterprise: toggle between presets and custom input
+            if AppState.has-expanded-threshold: HorizontalBox {
+                spacing: 12px;
+                Switch {
+                    label: "Custom M/N values";
+                    checked <=> AppState.use-custom-threshold;
+                }
+            }
+
+            // Standard presets (Free/Pro and when custom is off)
+            if !AppState.use-custom-threshold: HorizontalBox {
+                spacing: 20px;
+
+                HorizontalBox {
+                    spacing: 8px;
+                    Text {
+                        text: "Required (M)";
+                        font-size: 13px;
+                        color: AppState.theme().text;
+                        vertical-alignment: center;
+                    }
+                    ComboBox {
+                        model: AppState.has-expanded-threshold ?
+                            ["2", "3", "4", "5", "6", "7", "8", "10", "15", "20"] :
+                            ["2", "3", "4", "5"];
+                        current-index: 1;
+                        selected(val) => {
+                            if val == "2" { AppState.split-threshold = 2; }
+                            else if val == "3" { AppState.split-threshold = 3; }
+                            else if val == "4" { AppState.split-threshold = 4; }
+                            else if val == "5" { AppState.split-threshold = 5; }
+                            else if val == "6" { AppState.split-threshold = 6; }
+                            else if val == "7" { AppState.split-threshold = 7; }
+                            else if val == "8" { AppState.split-threshold = 8; }
+                            else if val == "10" { AppState.split-threshold = 10; }
+                            else if val == "15" { AppState.split-threshold = 15; }
+                            else { AppState.split-threshold = 20; }
+                        }
+                    }
+                }
+
+                HorizontalBox {
+                    spacing: 8px;
+                    Text {
+                        text: "Total (N)";
+                        font-size: 13px;
+                        color: AppState.theme().text;
+                        vertical-alignment: center;
+                    }
+                    ComboBox {
+                        model: AppState.has-expanded-threshold ?
+                            ["3", "5", "7", "10", "15", "20", "25", "50", "100"] :
+                            ["3", "5", "7", "10"];
+                        current-index: 1;
+                        selected(val) => {
+                            if val == "3" { AppState.split-shares = 3; }
+                            else if val == "5" { AppState.split-shares = 5; }
+                            else if val == "7" { AppState.split-shares = 7; }
+                            else if val == "10" { AppState.split-shares = 10; }
+                            else if val == "15" { AppState.split-shares = 15; }
+                            else if val == "20" { AppState.split-shares = 20; }
+                            else if val == "25" { AppState.split-shares = 25; }
+                            else if val == "50" { AppState.split-shares = 50; }
+                            else { AppState.split-shares = 100; }
+                        }
+                    }
+                }
+            }
+
+            // Custom input (Enterprise only, when toggled on)
+            if AppState.use-custom-threshold && AppState.has-expanded-threshold: HorizontalBox {
+                spacing: 20px;
+
+                HorizontalBox {
+                    spacing: 8px;
+                    Text {
+                        text: "Required (M)";
+                        font-size: 13px;
+                        color: AppState.theme().text;
+                        vertical-alignment: center;
+                    }
+                    LineEdit {
+                        text <=> AppState.split-threshold-custom;
+                        placeholder-text: "2-255";
+                        width: 80px;
+                        input-type: number;
+                    }
+                }
+
+                HorizontalBox {
+                    spacing: 8px;
+                    Text {
+                        text: "Total (N)";
+                        font-size: 13px;
+                        color: AppState.theme().text;
+                        vertical-alignment: center;
+                    }
+                    LineEdit {
+                        text <=> AppState.split-shares-custom;
+                        placeholder-text: "3-255";
+                        width: 80px;
+                        input-type: number;
+                    }
+                }
+
+                Text {
+                    text: "(M ≤ N)";
+                    font-size: 11px;
+                    color: AppState.theme().text-muted;
+                    vertical-alignment: center;
+                }
+            }
+
+            FilePicker {
+                path <=> AppState.split-output-dir;
+                placeholder: "Output directory";
+                browse => { AppState.browse-split-output(); }
+            }
+
+            HorizontalBox {
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "Split";
+                    enabled: AppState.input-file != "" && !AppState.is-busy;
+                    clicked => { AppState.split-secret(); }
+                }
+            }
+        }
+    }
+
+    Panel {
+        title: "Combine Shares";
+
+        VerticalBox {
+            spacing: 16px;
+
+            FilePicker {
+                path <=> AppState.combine-share-files;
+                placeholder: "Select shares";
+                browse => { AppState.browse-combine-shares(); }
+            }
+
+            FilePicker {
+                path <=> AppState.combine-output;
+                placeholder: "Output file";
+                browse => { AppState.browse-combine-output(); }
+            }
+
+            // Threshold selector - how many shares were required (M value)
+            HorizontalBox {
+                spacing: 12px;
+
+                Text {
+                    text: "Threshold (M):";
+                    font-size: 12px;
+                    color: AppState.theme().text-secondary;
+                    vertical-alignment: center;
+                }
+
+                // Use LineEdit for direct input - supports any value 2-255
+                LineEdit {
+                    text <=> AppState.combine-threshold-custom;
+                    placeholder-text: "M value";
+                    width: 70px;
+                    input-type: number;
+                    edited(val) => {
+                        // Parse and set threshold (clamped 2-255)
+                        // Rust will parse this when combining
+                    }
+                }
+
+                Text {
+                    text: "shares needed to reconstruct";
+                    font-size: 12px;
+                    color: AppState.theme().text-muted;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalBox {
+                spacing: 12px;
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "Combine";
+                    enabled: AppState.combine-share-files != "" && AppState.combine-output != "" && !AppState.is-busy;
+                    clicked => { AppState.combine-shares(); }
+                }
+            }
+        }
+    }
+
+    // M-of-N Threshold Encryption - encrypt to N keys, need M to decrypt
+    Panel {
+        title: "Threshold Encrypt";
+        subtitle: "Encrypt to N keys, require M to decrypt";
+
+        VerticalBox {
+            spacing: 16px;
+
+            FilePicker {
+                path <=> AppState.input-file;
+                placeholder: "File to encrypt";
+                browse => { AppState.browse-input(); }
+            }
+
+            // Key list header
+            HorizontalBox {
+                spacing: 8px;
+                Text {
+                    text: "Recipient Public Keys (" + AppState.thresh-encrypt-keys.length + ")";
+                    font-size: 12px;
+                    color: AppState.theme().text-secondary;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "+ Add Key";
+                    ghost: true;
+                    enabled: !AppState.is-busy && AppState.thresh-encrypt-keys.length < 10;
+                    clicked => { AppState.thresh-add-encrypt-key(); }
+                }
+            }
+
+            // Key list display
+            if AppState.thresh-encrypt-keys.length > 0: Rectangle {
+                background: AppState.theme().surface;
+                border-radius: 8px;
+                height: min(150px, AppState.thresh-encrypt-keys.length * 36px + 16px);
+
+                VerticalBox {
+                    padding: 8px;
+                    spacing: 4px;
+
+                    for key[idx] in AppState.thresh-encrypt-keys: HorizontalBox {
+                        spacing: 8px;
+                        height: 32px;
+
+                        Text {
+                            text: (idx + 1) + ".";
+                            font-size: 11px;
+                            color: AppState.theme().text-muted;
+                            width: 20px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: key;
+                            font-size: 11px;
+                            color: AppState.theme().text;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            width: 24px;
+                            height: 24px;
+                            clicked => { AppState.thresh-remove-encrypt-key(idx); }
+                            Rectangle {
+                                background: parent.has-hover ? AppState.theme().surface-alt : transparent;
+                                border-radius: 4px;
+                                Text {
+                                    text: "×";
+                                    font-size: 14px;
+                                    color: AppState.theme().text-muted;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if AppState.thresh-encrypt-keys.length == 0: Rectangle {
+                background: AppState.theme().surface;
+                border-radius: 8px;
+                height: 60px;
+
+                Text {
+                    text: "No keys added. Click '+ Add Key' to add recipient public keys.";
+                    font-size: 11px;
+                    color: AppState.theme().text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // M threshold selector
+            HorizontalBox {
+                spacing: 12px;
+
+                Text {
+                    text: "Required keys (M):";
+                    font-size: 12px;
+                    color: AppState.theme().text-secondary;
+                    vertical-alignment: center;
+                }
+                ComboBox {
+                    model: ["2", "3", "4", "5", "6", "7", "8", "9", "10"];
+                    current-index: AppState.thresh-encrypt-m - 2;
+                    width: 80px;
+                    selected(val) => {
+                        if val == "2" { AppState.thresh-encrypt-m = 2; }
+                        else if val == "3" { AppState.thresh-encrypt-m = 3; }
+                        else if val == "4" { AppState.thresh-encrypt-m = 4; }
+                        else if val == "5" { AppState.thresh-encrypt-m = 5; }
+                        else if val == "6" { AppState.thresh-encrypt-m = 6; }
+                        else if val == "7" { AppState.thresh-encrypt-m = 7; }
+                        else if val == "8" { AppState.thresh-encrypt-m = 8; }
+                        else if val == "9" { AppState.thresh-encrypt-m = 9; }
+                        else { AppState.thresh-encrypt-m = 10; }
+                    }
+                }
+                Text {
+                    text: "of " + AppState.thresh-encrypt-keys.length + " total";
+                    font-size: 12px;
+                    color: AppState.theme().text-muted;
+                    vertical-alignment: center;
+                }
+            }
+
+            FilePicker {
+                path <=> AppState.thresh-encrypt-output;
+                placeholder: "Output file (.qs.thresh)";
+                browse => { AppState.browse-thresh-encrypt-output(); }
+            }
+
+            HorizontalBox {
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "Encrypt";
+                    // Simplified: just check input file and at least 2 keys
+                    // M <= N validation happens in Rust callback
+                    enabled: AppState.input-file != "" &&
+                             AppState.thresh-encrypt-keys.length >= 2 &&
+                             !AppState.is-busy;
+                    clicked => { AppState.thresh-encrypt-file(); }
+                }
+            }
+        }
+    }
+
+    // M-of-N Threshold Decryption
+    Panel {
+        title: "Threshold Decrypt";
+        subtitle: "Provide M private keys to decrypt";
+
+        VerticalBox {
+            spacing: 16px;
+
+            FilePicker {
+                path <=> AppState.thresh-decrypt-input;
+                placeholder: "Encrypted file (.qs.thresh)";
+                browse => { AppState.browse-thresh-decrypt-input(); }
+            }
+
+            // Key list header
+            HorizontalBox {
+                spacing: 8px;
+                Text {
+                    text: "Private Keys (" + AppState.thresh-decrypt-keys.length + ")";
+                    font-size: 12px;
+                    color: AppState.theme().text-secondary;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "+ Add Key";
+                    ghost: true;
+                    enabled: !AppState.is-busy && AppState.thresh-decrypt-keys.length < 10;
+                    clicked => { AppState.thresh-add-decrypt-key(); }
+                }
+            }
+
+            // Key list display
+            if AppState.thresh-decrypt-keys.length > 0: Rectangle {
+                background: AppState.theme().surface;
+                border-radius: 8px;
+                height: min(120px, AppState.thresh-decrypt-keys.length * 36px + 16px);
+
+                VerticalBox {
+                    padding: 8px;
+                    spacing: 4px;
+
+                    for key[idx] in AppState.thresh-decrypt-keys: HorizontalBox {
+                        spacing: 8px;
+                        height: 32px;
+
+                        Text {
+                            text: (idx + 1) + ".";
+                            font-size: 11px;
+                            color: AppState.theme().text-muted;
+                            width: 20px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: key;
+                            font-size: 11px;
+                            color: AppState.theme().text;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            width: 24px;
+                            height: 24px;
+                            clicked => { AppState.thresh-remove-decrypt-key(idx); }
+                            Rectangle {
+                                background: parent.has-hover ? AppState.theme().surface-alt : transparent;
+                                border-radius: 4px;
+                                Text {
+                                    text: "×";
+                                    font-size: 14px;
+                                    color: AppState.theme().text-muted;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if AppState.thresh-decrypt-keys.length == 0: Rectangle {
+                background: AppState.theme().surface;
+                border-radius: 8px;
+                height: 60px;
+
+                Text {
+                    text: "No keys added. Add M private keys to decrypt.";
+                    font-size: 11px;
+                    color: AppState.theme().text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            FilePicker {
+                path <=> AppState.thresh-decrypt-output;
+                placeholder: "Output file";
+                browse => { AppState.browse-thresh-decrypt-output(); }
+            }
+
+            HorizontalBox {
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton {
+                    label: "Decrypt";
+                    // Just need input file and at least 1 key
+                    // Output defaults to removing .qs.thresh extension
+                    enabled: AppState.thresh-decrypt-input != "" &&
+                             AppState.thresh-decrypt-keys.length >= 1 &&
+                             !AppState.is-busy;
+                    clicked => { AppState.thresh-decrypt-file(); }
+                }
+            }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    HorizontalBox {
+        spacing: 12px;
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton {
+            label: "Clear All";
+            ghost: true;
+            enabled: !AppState.is-busy;
+            clicked => { AppState.clear-current(); }
+        }
+    }
+}
+
+// Audit view
+component AuditView inherits VerticalBox {
+    padding: 32px;
+    spacing: 24px;
+
+    ViewHeader { title: "Audit Log"; }
+
+    // Filter and export panel
+    Panel {
+        title: "Options";
+        VerticalBox {
+            spacing: 12px;
+
+            HorizontalBox {
+                spacing: 12px;
+
+                Switch {
+                    label: "Security events only";
+                    checked <=> AppState.audit-security-only;
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+            }
+
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "After date";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 80px;
+                }
+                LineEdit {
+                    text <=> AppState.audit-filter-after;
+                    placeholder-text: "YYYY-MM-DD (optional)";
+                    horizontal-stretch: 1;
+                }
+            }
+
+            HorizontalBox {
+                spacing: 12px;
+                Text {
+                    text: "Export to";
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                    vertical-alignment: center;
+                    width: 80px;
+                }
+                LineEdit {
+                    text <=> AppState.audit-export-path;
+                    placeholder-text: "Export file path (optional)";
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: 70px;
+                    height: 32px;
+                    background: AppState.theme().surface-alt;
+                    border-width: 1px;
+                    border-color: AppState.theme().border;
+                    border-radius: 4px;
+                    Text {
+                        text: "Browse";
+                        font-size: 12px;
+                        color: AppState.theme().text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppState.browse-audit-export(); }
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalBox {
+        spacing: 12px;
+
+        ActionButton {
+            label: "Load";
+            enabled: !AppState.is-busy;
+            clicked => { AppState.load-audit(); }
+        }
+
+        ActionButton {
+            label: "Verify";
+            ghost: true;
+            enabled: !AppState.is-busy && AppState.audit-count > 0;
+            clicked => { AppState.verify-audit(); }
+        }
+
+        ActionButton {
+            label: "Export";
+            ghost: true;
+            enabled: !AppState.is-busy && AppState.audit-count > 0 && AppState.audit-export-path != "";
+            clicked => { AppState.export-audit(); }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        if AppState.audit-count > 0: Text {
+            text: "\{AppState.audit-count} entries";
+            font-size: 13px;
+            color: AppState.theme().text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        background: AppState.theme().surface;
+        border-width: 1px;
+        border-color: AppState.theme().border;
+        clip: true;
+
+        Flickable {
+            x: 16px;
+            y: 16px;
+            width: parent.width - 32px;
+            height: parent.height - 32px;
+            viewport-height: audit-text.preferred-height + 20px;
+
+            audit-text := Text {
+                text: AppState.audit-entries != "" ? AppState.audit-entries : "Load entries to view";
+                font-size: 12px;
+                font-family: "monospace";
+                color: AppState.audit-entries != "" ? AppState.theme().text : AppState.theme().text-muted;
+                wrap: word-wrap;
+                width: parent.width;
+            }
+        }
+    }
+}
+
+// Settings view
+component SettingsView inherits VerticalBox {
+    padding: 32px;
+    spacing: 24px;
+
+    ViewHeader { title: "Settings"; }
+
+    Panel {
+        title: "Appearance";
+
+        Switch {
+            label: "Dark mode";
+            checked <=> AppState.dark-mode;
+        }
+    }
+
+    Panel {
+        title: "About";
+
+        VerticalBox {
+            spacing: 12px;
+
+            HorizontalBox {
+                Text {
+                    text: "Version";
+                    font-size: 13px;
+                    color: AppState.theme().text-secondary;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: AppState.version;
+                    font-size: 13px;
+                    color: AppState.theme().text;
+                }
+            }
+
+            HorizontalBox {
+                Text {
+                    text: "Tier";
+                    font-size: 13px;
+                    color: AppState.theme().text-secondary;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: AppState.tier;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: AppState.theme().accent;
+                }
+            }
+        }
+    }
+
+    Panel {
+        title: "Contact & Support";
+
+        VerticalBox {
+            spacing: 12px;
+
+            HorizontalBox {
+                Text {
+                    text: "Website";
+                    font-size: 13px;
+                    color: AppState.theme().text-secondary;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    height: 20px;
+                    Text {
+                        text: "quantumsequrity.com";
+                        font-size: 13px;
+                        color: website-link.has-hover ? AppState.theme().text : AppState.theme().accent;
+                    }
+                    website-link := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppState.open-url("https://quantumsequrity.com"); }
+                    }
+                }
+            }
+
+            HorizontalBox {
+                Text {
+                    text: "Support";
+                    font-size: 13px;
+                    color: AppState.theme().text-secondary;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    height: 20px;
+                    Text {
+                        text: "support@quantumsequrity.com";
+                        font-size: 13px;
+                        color: support-link.has-hover ? AppState.theme().text : AppState.theme().accent;
+                    }
+                    support-link := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppState.open-url("mailto:support@quantumsequrity.com"); }
+                    }
+                }
+            }
+
+            HorizontalBox {
+                Text {
+                    text: "Security";
+                    font-size: 13px;
+                    color: AppState.theme().text-secondary;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    height: 20px;
+                    Text {
+                        text: "security@quantumsequrity.com";
+                        font-size: 13px;
+                        color: security-link.has-hover ? AppState.theme().text : AppState.theme().accent;
+                    }
+                    security-link := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppState.open-url("mailto:security@quantumsequrity.com"); }
+                    }
+                }
+            }
+
+            HorizontalBox {
+                Text {
+                    text: "Enterprise";
+                    font-size: 13px;
+                    color: AppState.theme().text-secondary;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    height: 20px;
+                    Text {
+                        text: "enterprise@quantumsequrity.com";
+                        font-size: 13px;
+                        color: enterprise-link.has-hover ? AppState.theme().text : AppState.theme().accent;
+                    }
+                    enterprise-link := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppState.open-url("mailto:enterprise@quantumsequrity.com"); }
+                    }
+                }
+            }
+        }
+    }
+
+    Panel {
+        title: "Cryptography";
+
+        VerticalBox {
+            spacing: 6px;
+
+            Text {
+                text: "AES-256-GCM · XChaCha20-Poly1305";
+                font-size: 12px;
+                color: AppState.theme().text-secondary;
+            }
+            Text {
+                text: "ML-KEM-512/768/1024 · ML-DSA-44/65/87";
+                font-size: 12px;
+                color: AppState.theme().text-secondary;
+            }
+            Text {
+                text: "Argon2id · BLAKE3 · HKDF-SHA3-256";
+                font-size: 12px;
+                color: AppState.theme().text-secondary;
+            }
+        }
+    }
+
+    Panel {
+        title: "Troubleshooting";
+
+        VerticalBox {
+            spacing: 12px;
+
+            Text {
+                text: "If you encounter errors like \"Rate limit corrupted\" or \"Audit logs corrupted\", use this to reset the state files.";
+                font-size: 12px;
+                color: AppState.theme().text-secondary;
+                wrap: word-wrap;
+            }
+
+            HorizontalBox {
+                alignment: start;
+
+                Rectangle {
+                    height: 32px;
+                    width: reset-btn-text.preferred-width + 24px;
+                    background: reset-btn-area.has-hover ? AppState.theme().accent : AppState.theme().surface-alt;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: AppState.theme().border;
+
+                    reset-btn-text := Text {
+                        text: "Reset State Files";
+                        font-size: 13px;
+                        color: reset-btn-area.has-hover ? white : AppState.theme().text;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+
+                    reset-btn-area := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppState.reset-state(); }
+                    }
+                }
+            }
+
+            Text {
+                text: "This will clear rate limit history and audit logs. Your encrypted files are not affected.";
+                font-size: 11px;
+                color: AppState.theme().text-secondary;
+                opacity: 0.7;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+}
+
+// Main window
+export component MainWindow inherits Window {
+    title: "QNSQY";
+    min-width: 800px;
+    min-height: 560px;
+    preferred-width: 940px;
+    preferred-height: 640px;
+    background: AppState.theme().bg;
+
+    HorizontalBox {
+        // Sidebar - website-style with border separator
+        Rectangle {
+            width: 180px;
+            background: AppState.theme().bg;
+            border-width: 1px;
+            border-color: AppState.theme().border;
+
+            VerticalBox {
+                padding: 20px;
+                padding-top: 24px;
+                spacing: 0px;
+
+                // Logo area - matches website quantum entanglement design
+                HorizontalBox {
+                    spacing: 12px;
+                    alignment: start;
+
+                    // Quantum entanglement logo - styled like website SVG
+                    Rectangle {
+                        width: 40px;
+                        height: 28px;
+                        background: transparent;
+
+                        // Left particle
+                        Rectangle {
+                            x: 2px;
+                            y: 10px;
+                            width: 8px;
+                            height: 8px;
+                            background: AppState.theme().accent;
+                            border-radius: 4px;
+                        }
+
+                        // Right particle
+                        Rectangle {
+                            x: 30px;
+                            y: 10px;
+                            width: 8px;
+                            height: 8px;
+                            background: AppState.theme().accent;
+                            border-radius: 4px;
+                        }
+
+                        // Center quantum state
+                        Rectangle {
+                            x: 17px;
+                            y: 11px;
+                            width: 6px;
+                            height: 6px;
+                            background: AppState.theme().accent;
+                            border-radius: 3px;
+                            opacity: 0.8;
+                        }
+
+                        // Entanglement connection line (simplified wave)
+                        Rectangle {
+                            x: 10px;
+                            y: 13px;
+                            width: 20px;
+                            height: 2px;
+                            background: AppState.theme().text;
+                            opacity: 0.4;
+                            border-radius: 1px;
+                        }
+                    }
+
+                    // QNSQY text - monospace like website DepartureMono
+                    Text {
+                        text: "QNSQY";
+                        font-size: 18px;
+                        font-weight: 700;
+                        font-family: "monospace";
+                        color: AppState.theme().text;
+                        letter-spacing: 3px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle { height: 4px; }
+
+                Text {
+                    text: "QuaNtum SeQuritY";
+                    font-size: 9px;
+                    color: AppState.theme().text-muted;
+                    letter-spacing: 0.5px;
+                }
+
+                Rectangle { height: 16px; }
+
+                // Main nav section
+                SectionLabel { text: "CRYPTOGRAPHY"; }
+                Rectangle { height: 6px; }
+
+                NavItem {
+                    label: "Encrypt";
+                    active: AppState.current-tab == 0;
+                    clicked => { AppState.switch-tab(0); }
+                }
+                NavItem {
+                    label: "Decrypt";
+                    active: AppState.current-tab == 1;
+                    clicked => { AppState.switch-tab(1); }
+                }
+
+                Rectangle { height: 20px; }
+                SectionLabel { text: "TOOLS"; }
+                Rectangle { height: 6px; }
+
+                NavItem {
+                    label: "Keys";
+                    active: AppState.current-tab == 2;
+                    clicked => { AppState.switch-tab(2); }
+                }
+
+                NavItem {
+                    label: "Sign / Verify";
+                    active: AppState.current-tab == 3;
+                    clicked => { AppState.switch-tab(3); }
+                }
+
+                if AppState.has-audit: NavItem {
+                    label: "Batch";
+                    active: AppState.current-tab == 4;
+                    clicked => { AppState.switch-tab(4); }
+                }
+
+                if AppState.has-threshold: NavItem {
+                    label: "Threshold";
+                    active: AppState.current-tab == 5;
+                    clicked => { AppState.switch-tab(5); }
+                }
+
+                if AppState.has-rekey: NavItem {
+                    label: "Rekey";
+                    active: AppState.current-tab == 6;
+                    clicked => { AppState.switch-tab(6); }
+                }
+
+                NavItem {
+                    label: "Secure Delete";
+                    active: AppState.current-tab == 7;
+                    clicked => { AppState.switch-tab(7); }
+                }
+
+                if AppState.has-audit: NavItem {
+                    label: "Audit";
+                    active: AppState.current-tab == 8;
+                    clicked => { AppState.switch-tab(8); }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                NavItem {
+                    label: "Settings";
+                    active: AppState.current-tab == 9;
+                    clicked => { AppState.switch-tab(9); }
+                }
+
+                Rectangle { height: 16px; }
+
+                // Tier badge - website-style with border
+                Rectangle {
+                    height: 28px;
+                    background: AppState.theme().accent;
+                    border-width: 1px;
+                    border-color: AppState.theme().accent;
+
+                    Text {
+                        text: AppState.tier;
+                        font-size: 10px;
+                        font-weight: 600;
+                        color: AppState.theme().accent-text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        letter-spacing: 1px;
+                    }
+                }
+            }
+        }
+
+        // Content with scrolling
+        Rectangle {
+            horizontal-stretch: 1;
+            background: AppState.theme().bg;
+            clip: true;
+
+            Flickable {
+                width: parent.width;
+                height: parent.height - 32px; // Leave room for status bar
+                viewport-height: content-area.preferred-height;
+
+                content-area := VerticalBox {
+                    width: parent.width;
+
+                    if AppState.current-tab == 0: EncryptView { }
+                    if AppState.current-tab == 1: DecryptView { }
+                    if AppState.current-tab == 2: KeysView { }
+                    if AppState.current-tab == 3: SignView { }
+                    if AppState.current-tab == 4: BatchView { }
+                    if AppState.current-tab == 5: ThresholdView { }
+                    if AppState.current-tab == 6: RekeyView { }
+                    if AppState.current-tab == 7: ShredView { }
+                    if AppState.current-tab == 8: AuditView { }
+                    if AppState.current-tab == 9: SettingsView { }
+                }
+            }
+        }
+    }
+
+    // Status bar - website-style footer
+    Rectangle {
+        y: parent.height - self.height;
+        width: 100%;
+        height: 32px;
+        background: AppState.theme().bg-alt;
+        border-width: 1px;
+        border-color: AppState.theme().border;
+
+        HorizontalBox {
+            padding-left: 20px;
+            padding-right: 20px;
+
+            // Status dot
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                y: (parent.height - self.height) / 2;
+                background: AppState.has-error ? AppState.theme().danger : AppState.theme().success;
+                border-radius: 3px;
+            }
+
+            Rectangle { width: 8px; }
+
+            Text {
+                text: AppState.status-message;
+                font-size: 10px;
+                letter-spacing: 0.3px;
+                color: AppState.has-error ? AppState.theme().danger : AppState.theme().text-muted;
+                vertical-alignment: center;
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            // Security warning
+            Text {
+                text: "GUI · NO SANDBOX";
+                font-size: 9px;
+                letter-spacing: 0.5px;
+                color: AppState.theme().danger;
+                vertical-alignment: center;
+            }
+
+            Rectangle { width: 16px; }
+
+            // Separator
+            Rectangle {
+                width: 1px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+                background: AppState.theme().border;
+            }
+
+            Rectangle { width: 16px; }
+
+            Text {
+                text: "v" + AppState.version;
+                font-size: 10px;
+                letter-spacing: 0.3px;
+                color: AppState.theme().text-muted;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // Dialogs
+    PasswordDialog {
+        width: 100%;
+        height: 100%;
+        show: AppState.show-password-dialog;
+        title: AppState.password-dialog-title;
+        confirm-mode: AppState.password-confirm-mode;
+        submit(pw) => {
+            AppState.password-entered(pw);
+            AppState.show-password-dialog = false;
+        }
+        cancel => {
+            AppState.password-dialog-canceled();
+            AppState.show-password-dialog = false;
+        }
+    }
+
+    RekeyDialog {
+        width: 100%;
+        height: 100%;
+        show: AppState.show-rekey-dialog;
+        submit(old, new) => {
+            AppState.rekey-passwords-entered(old, new);
+            AppState.show-rekey-dialog = false;
+        }
+        cancel => {
+            AppState.rekey-dialog-canceled();
+            AppState.show-rekey-dialog = false;
+        }
+    }
+
+    AlertDialog {
+        width: 100%;
+        height: 100%;
+        show: AppState.has-error;
+        title: "Error";
+        message: AppState.error-message;
+        is-error: true;
+        dismiss => {
+            AppState.has-error = false;
+            AppState.error-message = "";
+        }
+    }
+
+    AlertDialog {
+        width: 100%;
+        height: 100%;
+        show: AppState.show-success-dialog;
+        title: "Success";
+        message: AppState.success-message;
+        dismiss => {
+            AppState.show-success-dialog = false;
+            AppState.success-message = "";
+        }
+    }
+
+    ProgressDialog {
+        width: 100%;
+        height: 100%;
+        show: AppState.is-busy;
+        title: AppState.current-operation;
+        value: AppState.progress;
+        cancel => { AppState.cancel-operation(); }
+    }
+
+    ContactsDialog {
+        width: 100%;
+        height: 100%;
+        show: AppState.show-contacts-dialog;
+        close => {
+            AppState.show-contacts-dialog = false;
+        }
+        select-key(index) => {
+            AppState.select-contact(index);
+            AppState.show-contacts-dialog = false;
+        }
+        delete-key(index) => {
+            AppState.delete-contact(index);
+        }
+    }
+
+    // Security info on startup
+    Backdrop {
+        width: 100%;
+        height: 100%;
+        show: AppState.show-security-warning;
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 520px;
+            height: 420px;
+            background: AppState.theme().surface;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: AppState.theme().border;
+
+            VerticalBox {
+                padding: 28px;
+                spacing: 16px;
+
+                // Header with info icon
+                HorizontalBox {
+                    spacing: 12px;
+
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        background: AppState.theme().accent;
+                        border-radius: 18px;
+
+                        Text {
+                            text: "i";
+                            font-size: 22px;
+                            font-weight: 700;
+                            color: white;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        text: "About GUI Mode";
+                        font-size: 20px;
+                        font-weight: 600;
+                        color: AppState.theme().text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // Info content
+                VerticalBox {
+                    spacing: 14px;
+
+                    // Reassurance about encryption
+                    Text {
+                        text: "Your encryption is cryptographically secure. QNSQY uses ML-KEM + X25519 hybrid encryption with AES-256-GCM — your data cannot be decrypted without your password.";
+                        font-size: 13px;
+                        color: AppState.theme().text;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: AppState.theme().border;
+                    }
+
+                    Text {
+                        text: "GUI mode note:";
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: AppState.theme().text-secondary;
+                    }
+
+                    Text {
+                        text: "Some operational security features (network isolation, memory locking) work best in CLI mode due to GUI framework limitations. This does not affect the strength of your encryption.";
+                        font-size: 12px;
+                        color: AppState.theme().text-muted;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: "For air-gapped environments, use: qnsqy encrypt/decrypt";
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: AppState.theme().accent;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                // Don't show again + Continue
+                HorizontalBox {
+                    spacing: 12px;
+
+                    CheckBox {
+                        text: "Don't show this again";
+                        checked <=> AppState.dont-show-warning;
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    ActionButton {
+                        label: "Continue";
+                        clicked => {
+                            AppState.save-warning-preference();
+                            AppState.show-security-warning = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

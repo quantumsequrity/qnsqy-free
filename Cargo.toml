@@ -1,0 +1,248 @@
+# QNSQY Free Tier
+# Quantum-Resistant Hybrid File Encryption
+
+[package]
+name = "qnsqy"
+version = "7.0.0"
+edition = "2021"
+authors = ["QNSQY Team"]
+license = "MIT OR Apache-2.0"
+description = "Quantum-resistant hybrid file encryption"
+
+[workspace]
+resolver = "2"
+members = [
+    ".",
+    "crates/qnsqy-core",
+]
+
+[[bin]]
+name = "qnsqy-gui"
+path = "src/bin/qnsqy-gui.rs"
+required-features = ["gui"]
+
+[[bin]]
+name = "qnsqy"
+path = "src/bin/qnsqy.rs"
+
+[features]
+default = ["gui"]
+gui = ["dep:slint", "dep:rfd"]
+# Release GUI: suppresses security banners for production builds
+release-gui = ["gui"]
+# Test mode: allows tests to run in sandboxed environments without mlock
+test-no-mlock = []
+
+# ============================================================
+# SECURITY HARDENING FEATURES
+# ============================================================
+
+# Minimal build - only basic encryption, smallest attack surface
+minimal = ["no-compression", "no-batch"]
+
+# Disable compression (removes zstd dependency)
+no-compression = []
+
+# Disable batch operations
+no-batch = []
+
+# Hardened build - all security features enabled
+hardened = []
+
+# Paranoid mode - maximum security at cost of usability
+paranoid = ["hardened"]
+
+[dependencies]
+qnsqy-core.workspace = true
+clap.workspace = true
+rpassword.workspace = true
+slint = { workspace = true, optional = true }
+rfd = { workspace = true, optional = true }
+zeroize.workspace = true
+secrecy.workspace = true
+thiserror.workspace = true
+dirs.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rand.workspace = true
+ctrlc.workspace = true
+hex.workspace = true
+getrandom.workspace = true
+blake3.workspace = true
+argon2.workspace = true
+aes-gcm.workspace = true
+chacha20poly1305.workspace = true
+zstd.workspace = true
+tempfile.workspace = true
+tar.workspace = true
+once_cell.workspace = true
+scopeguard.workspace = true
+base64.workspace = true
+unicode-normalization.workspace = true
+rand_core.workspace = true
+hkdf.workspace = true
+sha2.workspace = true
+sha3.workspace = true
+hmac.workspace = true
+subtle.workspace = true
+ml-kem.workspace = true
+ml-dsa.workspace = true
+slh-dsa.workspace = true
+kem.workspace = true
+x25519-dalek.workspace = true
+ed25519-dalek.workspace = true
+hybrid-array.workspace = true
+obfstr.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+seccompiler.workspace = true
+landlock = "0.4"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+dudect-bencher.workspace = true
+proptest.workspace = true
+criterion.workspace = true
+rand.workspace = true
+rand_core.workspace = true
+assert_cmd.workspace = true
+predicates.workspace = true
+tempfile.workspace = true
+
+[build-dependencies]
+slint-build = "1.9"
+
+[workspace.package]
+version = "7.0.0"
+edition = "2021"
+authors = ["QNSQY Team"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/qnsqy/qnsqy"
+keywords = ["encryption", "cryptography", "post-quantum", "security"]
+categories = ["cryptography", "command-line-utilities"]
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[workspace.dependencies]
+# Core library
+qnsqy-core = { path = "crates/qnsqy-core" }
+
+# Post-quantum cryptography (FIPS 203/204/205)
+ml-kem = { version = "0.2.1", default-features = false }
+ml-dsa = { version = "0.1.0-rc.3", default-features = false, features = ["rand_core"] }
+slh-dsa = { version = "0.2.0-rc.1", default-features = false }
+kem = { version = "0.3.0-pre.0", default-features = false }
+rand_core = { version = "0.6" }
+rand = { version = "0.8" }
+
+# Classical cryptography (hybrid with PQC)
+x25519-dalek = { version = "2.0", default-features = false, features = ["static_secrets"] }
+ed25519-dalek = { version = "2.1", default-features = false, features = ["std", "rand_core"] }
+aes-gcm = { version = "0.10", default-features = false, features = ["std", "aes"] }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["std"] }
+
+# Hashing and KDF
+blake3 = { version = "1.5", default-features = false, features = ["std"] }
+argon2 = { version = "0.5", default-features = false, features = ["std"] }
+hkdf = { version = "0.12", default-features = false }
+sha2 = { version = "0.10", default-features = false, features = ["std"] }
+sha3 = { version = "0.10", default-features = false, features = ["std"] }
+hmac = { version = "0.12", default-features = false }
+
+# Security primitives
+zeroize = { version = "1.8", features = ["derive"] }
+subtle = "2.5"
+secrecy = { version = "0.10", features = ["serde"] }
+getrandom = { version = "0.2", default-features = false, features = ["std"] }
+
+# Compression
+zstd = { version = "0.13", default-features = false }
+
+# CLI
+clap = { version = "4.5", features = ["derive"] }
+rpassword = "7.3"
+
+# GUI
+slint = { version = "1.9" }
+rfd = { version = "0.17" }
+
+# Platform-specific
+libc = "0.2"
+dirs = "5.0"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Utilities
+thiserror = "2.0"
+log = "0.4"
+unicode-normalization = "0.1"
+tempfile = "3.14"
+tar = "0.4"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+base64 = "0.22"
+hex = "0.4"
+hybrid-array = "0.4.5"
+ctrlc = "3.4"
+once_cell = "1.19"
+scopeguard = "1.2"
+
+# Security hardening
+obfstr = "0.4"
+
+# SIEM export
+hostname = "0.4"
+
+# Linux-specific
+seccompiler = "0.4"
+
+# Windows-specific
+windows-sys = { version = "0.59", features = [
+    "Win32_System_Memory",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+    "Win32_Security",
+    "Win32_Security_Credentials",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_Foundation",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
+    "Win32_Globalization",
+] }
+
+# Testing
+proptest = "1.5"
+criterion = "0.5"
+dudect-bencher = "0.6"
+assert_cmd = "2.0"
+predicates = "3.1"
+
+[[bench]]
+name = "pqc_benchmarks"
+harness = false
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.release-static]
+inherits = "release"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+overflow-checks = true
+
+[profile.dev]
+opt-level = 0
+debug = true
